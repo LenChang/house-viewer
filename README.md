@@ -5,10 +5,10 @@ HouseViewer is a pair of single-file HTML tools for viewing homes for sale (the 
 | File | Device | Purpose |
 |---|---|---|
 | `code/HouseViewer_Mobile.html` | Phone | Use on site: fill in the checklist, mark problems, take photos, and export one ZIP per property |
-| `code/HouseViewer_Desktop.html` | Computer | Keep long-term records: import the ZIPs, compare properties side by side, and back up or merge archives |
+| `code/HouseViewer_Desktop.html` | Computer (Chrome) | Read a folder of ZIPs and compare properties side by side |
 | `index.html` | Phone | A copy of the Mobile tool, used as the GitHub Pages entry point |
 
-There is no server, build step or account. All data stays in your browser.
+There is no server, build step or account. Mobile data stays in your phone's browser; Desktop reads a folder of ZIPs on your computer.
 
 ## Repo layout
 
@@ -17,6 +17,7 @@ index.html        # copy of the Mobile tool (served by GitHub Pages)
 code/             # source of each tool
   HouseViewer_Mobile.html
   HouseViewer_Desktop.html
+  data/           # your ZIPs for Desktop (git-ignored, create it yourself)
 ```
 
 After you edit `code/HouseViewer_Mobile.html`, copy it over `index.html` again so GitHub Pages serves the latest version.
@@ -31,16 +32,16 @@ Pages are served over HTTPS, so IndexedDB works and you can use **Add to Home Sc
 
 ## Requirements
 
-- A current browser: Safari, Chrome or Edge.
+- Mobile: a current browser (Safari, Chrome or Edge). Desktop: **desktop Chrome**.
 - **Open the file directly in the browser.** In-app previews (for example email, chat apps or cloud-drive viewers) often block IndexedDB. When that happens, a yellow warning (`此預覽環境禁止瀏覽器資料庫`) appears and photos and saving won't work. Download the file first, then open it.
-- **An internet connection for ZIP export and import.** The tools load [JSZip](https://stuk.github.io/jszip/) from cdnjs. Filling in the checklist works offline.
+- **An internet connection for ZIP export and reading.** The tools load [JSZip](https://stuk.github.io/jszip/) from cdnjs. Filling in the checklist works offline.
 
 ## Workflow
 
 ```
 Mobile (at the property)            Desktop (at home)
 ───────────────────────             ─────────────────
-Fill checklist + photos  ──ZIP──►   Import ZIP(s) → compare → export Archive JSON
+Fill checklist + photos  ──ZIP──►   Copy ZIPs into data/ → 重新讀取 → compare
 ```
 
 ### 1. On site: Mobile
@@ -74,41 +75,34 @@ Fill checklist + photos  ──ZIP──►   Import ZIP(s) → compare → expo
 
 Your current property saves automatically, so you can close the tab and come back later. The status line shows how many photos are stored and their size.
 
-### 2. At home: Desktop
+### 2. At home: Desktop (Chrome only)
 
-1. Open `code/HouseViewer_Desktop.html` in a desktop browser.
-2. Under **匯入物件封存**, select one or more ZIP files exported from Mobile.
-3. All properties show in a comparison table: name, price, ping, renovation rate, ☠️ issue count, real cost, conclusion and **匯入日期** (import date). Click a row to see details and photos, including the import date and the date it was exported from Mobile. If a date wasn't recorded (for example, data imported before this feature existed), it shows **未知**.
-4. Desktop's **真實成本** (real cost) adds a 15% contingency on renovation, so it's higher than the Mobile estimate:
+The Desktop tool reads ZIPs straight from a folder. **The folder is the source of truth**: drop a ZIP in and the property appears, delete the ZIP and it disappears. There's no import step.
+
+1. Create a `data` folder next to `HouseViewer_Desktop.html` (for example `code/data/`) and copy the ZIPs from Mobile into it.
+2. Open `code/HouseViewer_Desktop.html` in **desktop Chrome**. Other browsers show a warning, because folder access uses Chrome's File System Access API.
+3. Click **選擇資料夾** and pick the `data` folder. Chrome remembers your choice.
+4. Next time, open the page and click **🔄 重新讀取**. Chrome may ask you to allow access once per session. After adding new ZIPs, just click **🔄 重新讀取** again.
+5. All properties show in a comparison table: name, price, ping, renovation rate, ☠️ issue count, real cost, conclusion and **匯入日期**. Click a row to see the details, the **現場開價照片** (asking-price photos), the other photos and the source file name.
+6. Desktop's **真實成本** (real cost) adds a 15% contingency on renovation, so it's higher than the Mobile estimate:
    `real cost = price + ping × rate + (ping × rate × 15%)`
 
-### Backup and merge (Desktop)
-
-- **匯出 Desktop Archive JSON** downloads `HouseViewer_Desktop_Archive.json`, which holds every property record.
-  ⚠️ **Photos are not included** in this JSON. Keep the original ZIPs as your photo backup.
-- **匯入 Archive JSON（Merge）** merges an archive into the current database.
-
-## Duplicate handling
-
-Each property gets a permanent UUID (`propertyId`) when it's created on Mobile. Importing the same data twice won't create duplicates:
-
-- A property whose ID already exists is **skipped**. It is never overwritten.
-- Photos whose IDs already exist are skipped too.
-- The status line reports how many items were added and how many were skipped.
-
-So if you need to update a property you already imported, there's no in-app way to replace it.
+How the folder is read:
+- Only `.zip` files at the top level of the folder are read. Subfolders and other files are ignored, and nothing is ever modified.
+- **匯入日期** is read from the `_YYYYMMDD` date at the end of the ZIP file name (for example `測試社區_bc5d7d76_20261127.zip` → `2026/11/27`). Mobile adds this date automatically when it exports. **手機匯出日期** is the exact export time stored inside the ZIP. Either one shows **未知** if it's missing or invalid (for example an older ZIP with no date in its name, or an impossible date such as `20261340`).
+- **Duplicates:** if several ZIPs have the same property ID (for example, you exported the same property twice), only the one with the newer export date is shown, and the status line warns you.
+- **Errors:** ZIPs that can't be read (corrupt, or missing `property.json`) are listed in red with the reason. The rest still load.
 
 ## Where data is stored
 
 | Tool | Storage |
 |---|---|
 | Mobile | `localStorage` key `HV_current` (current property fields); IndexedDB `HV_Photos` (compressed photos) |
-| Desktop | IndexedDB `HV_Desktop` (stores `properties` and `images`) |
+| Desktop | Your `data` folder of ZIPs (the real data). Chrome IndexedDB `HV_Desktop_Folder` only remembers which folder you picked |
 
-All data belongs to the browser and file location where you opened the tool. Clearing site data, switching browsers or moving the HTML file can make it look empty. Exported ZIPs and Archive JSON are your real backups.
-
+Mobile data belongs to the browser where you opened it, so export ZIPs regularly. For Desktop, the ZIP folder **is** the backup: copy it to another computer, pick it in Chrome, and everything shows up.
 ## Tips
 
 - Original full-resolution photos stay in your phone's photo library. Only compressed copies go into the ZIP.
 - Export the ZIP right after each viewing, before you hit Reset.
-- To move data to another computer, copy the ZIPs over and import them again. That brings the photos along, which Archive JSON doesn't.
+- To move Desktop to another computer, copy the HTML and its `data` folder over.
